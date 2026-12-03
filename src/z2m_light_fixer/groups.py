@@ -58,24 +58,28 @@ def _natural(text: str) -> list[tuple[int, str]]:
     ]
 
 
-def plan(
-    devices: Iterable[Device], groups: dict[str, list[Member]]
-) -> list[GroupChange]:
-    """Compare the groups that exist with the ones the bulb names call for."""
+def wanted_groups(devices: Iterable[Device]) -> dict[str, list[Device]]:
+    """The groups the bulb names call for, and the bulbs in each."""
     wanted: defaultdict[str, list[Device]] = defaultdict(list)
     for device in sorted(devices, key=lambda d: _natural(d.name)):
         for group in groups_for(device.name):
             wanted[group].append(device)
+    return {name: wanted[name] for name in sorted(wanted, key=_natural)}
 
+
+def plan(
+    devices: Iterable[Device], groups: dict[str, list[Member]]
+) -> list[GroupChange]:
+    """Compare the groups that exist with the ones the bulb names call for."""
     changes = []
-    for name in sorted(wanted, key=_natural):
+    for name, bulbs in wanted_groups(devices).items():
         members = groups.get(name, [])
         present = {m.address for m in members}
-        belongs = {d.address for d in wanted[name]}
+        belongs = {d.address for d in bulbs}
         change = GroupChange(
             name=name,
             create=name not in groups,
-            add=[d for d in wanted[name] if d.address not in present],
+            add=[d for d in bulbs if d.address not in present],
             extra=[m for m in members if m.address not in belongs],
         )
         if change.create or change.add or change.extra:

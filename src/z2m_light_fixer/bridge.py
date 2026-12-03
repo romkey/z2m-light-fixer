@@ -4,6 +4,7 @@ API: https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html
 """
 
 import json
+import logging
 import queue
 import time
 import uuid
@@ -15,6 +16,8 @@ from paho.mqtt.enums import CallbackAPIVersion
 
 from .config import Settings
 from .groups import Device, Member
+
+log = logging.getLogger(__name__)
 
 LOAD_TIMEOUT = 15.0
 # Zigbee2MQTT retries for a while before giving up on an unreachable bulb.
@@ -42,6 +45,8 @@ class Bridge:
 
     def __enter__(self) -> Bridge:
         host, port = self._settings.host, self._settings.port
+        login = "with" if self._settings.username else "without"
+        log.debug("Connecting to MQTT at %s:%d %s a login", host, port, login)
         try:
             self._client.connect(host, port)
         except OSError as error:
@@ -108,6 +113,7 @@ class Bridge:
 
     def load(self) -> tuple[list[Device], dict[str, list[Member]]]:
         """All devices, and the members of each group by group name."""
+        log.debug("Waiting for the device and group lists on %s", self._topic)
         found: dict[str, Any] = {}  # Any: parsed JSON
         deadline = time.monotonic() + LOAD_TIMEOUT
         while not {"devices", "groups"} <= found.keys():
@@ -133,13 +139,15 @@ class Bridge:
 
     def _request(self, action: str, payload: dict[str, str | int]) -> None:
         """Send a request and wait for Zigbee2MQTT to say it worked."""
+        log.debug("    sending %s %s", action, json.dumps(payload))
+        started = time.monotonic()
         transaction = uuid.uuid4().hex
         self._client.publish(
             f"{self._topic}/request/{action}",
             json.dumps({**payload, "transaction": transaction}),
             qos=1,
         )
-        deadline = time.monotonic() + REQUEST_TIMEOUT
+        deadline = started + REQUEST_TIMEOUT
         while True:
             try:
                 topic, response = self._receive(deadline)
@@ -149,7 +157,9 @@ class Bridge:
                 topic == f"response/{action}"
                 and response.get("transaction") == transaction
             ):
-                if response["status"] != "ok":
+                status, seconds = response["status"], time.monotonic() - started
+                log.debug("    answered %s after %.1f seconds", status, seconds)
+                if status != "ok":
                     raise RequestError(response.get("error", "unknown error"))
                 return
 

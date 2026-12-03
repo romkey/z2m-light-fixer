@@ -67,6 +67,70 @@ def test_warns_about_misnamed_bulbs(
     assert "Skipping 'Kitchen switch'" not in caplog.text
 
 
+# --- Verbose ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("option", ["-v", "--verbose"])
+def test_verbose_explains_each_step(
+    lights: Zigbee2MQTT, caplog: pytest.LogCaptureFixture, option: str
+) -> None:
+    lights.groups["S2 Bulbs"] = [lights.address_of("Bulb 2-1-1-1")]
+    assert main([option]) == 0
+    for line in (
+        "Settings from the environment; no .env file found",
+        "Connecting to MQTT at broker:1883 without a login",
+        "Found 5 devices and 1 groups",
+        "4 devices are bulbs; they belong in 7 groups",
+        "S2 Bulbs: already right, 1 bulbs",
+        "17 changes to make",
+        "  doesn't exist yet; should have 3 bulbs, 3 missing, 0 extra members",
+        "  change 1 of 17: create group",
+        '    sending group/add {"friendly_name": "Cluster 1-1-1"}',
+        "    answered ok after 0.0 seconds",
+        "  change 17 of 17: add Bulb 2-1-1-1",
+        "  done: add Bulb 2-1-1-1",
+    ):
+        assert line in caplog.messages
+
+
+def test_not_verbose_unless_asked(
+    lights: Zigbee2MQTT, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert main([]) == 0
+    assert "sending" not in caplog.text
+    assert "Connecting" not in caplog.text
+
+
+def test_verbose_dry_run_says_nothing_will_change(
+    lights: Zigbee2MQTT, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert main(["-v", "-n"]) == 0
+    assert "Dry run: nothing will be changed" in caplog.messages
+    assert "sending" not in caplog.text
+
+
+def test_verbose_skips_bulbs_of_a_group_it_cannot_create(
+    lights: Zigbee2MQTT, caplog: pytest.LogCaptureFixture
+) -> None:
+    lights.broken_groups = {"Cluster 1-1-1"}
+    assert main(["-v"]) == 1
+    assert "    answered error after 0.0 seconds" in caplog.messages
+    assert "  skipping its 3 bulbs" in caplog.messages
+    assert "  change 16 of 16: add Bulb 2-1-1-1" in caplog.messages
+
+
+def test_verbose_never_shows_the_login(
+    lights: Zigbee2MQTT,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("MQTT_USERNAME", "dummy-user")
+    monkeypatch.setenv("MQTT_PASSWORD", "dummy-pass")
+    assert main(["-v"]) == 0
+    assert "with a login" in caplog.text
+    assert "dummy" not in caplog.text
+
+
 # --- Members that don't belong -----------------------------------------------
 
 

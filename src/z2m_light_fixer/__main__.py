@@ -12,7 +12,7 @@ from dotenv import find_dotenv, load_dotenv
 
 from .bridge import Bridge, BridgeError, RequestError
 from .config import ConfigError, Settings
-from .groups import misnamed, plan
+from .groups import groups_for, misnamed, plan, wanted_groups
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +23,9 @@ def _attempt(description: str, action: Callable[[], None]) -> bool:
     except RequestError as error:
         log.error("  FAILED to %s: %s", description, error)
         return False
-    log.info("  %s", description)
+    # Verbose has already said what it's doing, so say that it worked.
+    verbose = log.isEnabledFor(logging.DEBUG)
+    log.info("  done: %s" if verbose else "  %s", description)
     return True
 
 
@@ -34,6 +36,18 @@ def fix_groups(bridge: Bridge, *, dry_run: bool, prune: bool) -> int:
     for name in misnamed(devices):
         log.warning("Skipping %r: not named like 'Bulb 1-2-3-4'", name)
 
+    changes = plan(devices, groups)
+    wanted = wanted_groups(devices)
+    bulbs = sum(bool(groups_for(d.name)) for d in devices)
+    log.debug("Found %d devices and %d groups", len(devices), len(groups))
+    log.debug("%d devices are bulbs; they belong in %d groups", bulbs, len(wanted))
+    changing = {c.name for c in changes}
+    for name, members in wanted.items():
+        if name not in changing:
+            log.debug("%s: already right, %d bulbs", name, len(members))
+    total = sum(c.create + len(c.add) + prune * len(c.extra) for c in changes)
+    log.debug("%d changes to make", total)
+
     done = failed = extras = 0
 
     def step(description: str, action: Callable[[], None]) -> bool:
@@ -42,17 +56,27 @@ def fix_groups(bridge: Bridge, *, dry_run: bool, prune: bool) -> int:
             log.info("  would %s", description)
             ok = True
         else:
+            log.debug("  change %d of %d: %s", done + failed + 1, total, description)
             ok = _attempt(description, action)
         done += ok
         failed += not ok
         return ok
 
-    for change in plan(devices, groups):
+    for change in changes:
         group = change.name
         log.info("%s", group)
+        log.debug(
+            "  %s; should have %d bulbs, %d missing, %d extra members",
+            "doesn't exist yet" if change.create else "exists",
+            len(wanted[group]),
+            len(change.add),
+            len(change.extra),
+        )
         if change.create and not step(
             "create group", partial(bridge.create_group, group)
         ):
+            log.debug("  skipping its %d bulbs", len(change.add))
+            total -= len(change.add)
             continue
         for device in change.add:
             step(
@@ -89,13 +113,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="also remove group members that don't belong",
     )
     parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="explain every step, including each message to Zigbee2MQTT",
+    )
+    parser.add_argument(
         "--version", action="version", version=version("z2m-light-fixer")
     )
     args = parser.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    logging.basicConfig(format="%(message)s", stream=sys.stdout)
+    logging.getLogger().setLevel(logging.DEBUG if args.verbose else logging.INFO)
+
+    env_file = find_dotenv(usecwd=True)
+    log.debug("Settings from %s", env_file or "the environment; no .env file found")
     # No interpolation: a password may contain ${...}.
-    load_dotenv(find_dotenv(usecwd=True), interpolate=False)
+    load_dotenv(env_file, interpolate=False)
+    if args.dry_run:
+        log.debug("Dry run: nothing will be changed")
     try:
         with Bridge(Settings.from_env(os.environ)) as bridge:
             return (

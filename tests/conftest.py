@@ -166,5 +166,5 @@ def z2m(
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     monkeypatch.setenv("MQTT_HOST", "broker")
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.DEBUG)  # capture all; main() sets the real level
     return simulated
