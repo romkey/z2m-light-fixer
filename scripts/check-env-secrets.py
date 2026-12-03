@@ -8,11 +8,14 @@ URLs) exist only on your machine. This fails if one of them turns up in a
 file being committed: pasted into a test, a README, a log excerpt or a
 compose file. It names the file, line and variable, never the value.
 
-.env.example holds dummy values; it is never treated as real. Add
-"not-a-secret" to a line to allow it.
+.env.example holds dummy values; it is never treated as real. The project's
+own name is public, so a value that is all or part of it (e.g. an MQTT user
+named after the app) is only reported where it appears outside the name.
+Add "not-a-secret" to a line to allow it.
 """
 
 import sys
+import tomllib
 from pathlib import Path
 
 ALLOW = "not-a-secret"
@@ -44,6 +47,15 @@ def env_files(root: Path) -> list[Path]:
     ]
 
 
+def project_name(root: Path) -> str:
+    """The name in pyproject.toml, or "" if there isn't one."""
+    try:
+        project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    except FileNotFoundError, KeyError:
+        return ""
+    return str(project["name"])
+
+
 def local_secrets(root: Path) -> dict[str, str]:
     """Maps each real value in local .env files to its variable's name."""
     files = env_files(root)
@@ -66,6 +78,7 @@ def main(argv: list[str]) -> int:
     secrets = local_secrets(Path.cwd())
     if not secrets:
         return 0
+    public_name = project_name(Path.cwd())
     failed = False
     for name in argv:
         path = Path(name)
@@ -79,7 +92,9 @@ def main(argv: list[str]) -> int:
             if ALLOW in line:
                 continue
             for value, key in secrets.items():
-                if value in line:
+                # Only values inside the name: one that contains it is a secret.
+                text = line.replace(public_name, " ") if value in public_name else line
+                if value in text:
                     print(f"{name}:{number}: contains the value of {key} from .env")
                     failed = True
     if failed:
