@@ -1,0 +1,55 @@
+[project]
+name = "z2m-light-fixer"
+version = "0.1.0"
+description = "Builds Zigbee2MQTT light groups from bulb names."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "John Romkey" }]
+requires-python = ">=3.15"
+dependencies = [
+  "paho-mqtt>=2.2.0",
+  "python-dotenv>=1.2.4",
+]
+
+[project.urls]
+Homepage = "https://github.com/romkey/z2m-light-fixer"
+Changelog = "https://github.com/romkey/z2m-light-fixer/blob/main/CHANGELOG.md"
+
+[project.scripts]
+z2m-light-fixer = "z2m_light_fixer.__main__:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4.0",
+  "pytest>=9.1.1",
+  "pytest-cov>=7.1.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "S", "C4", "SIM", "RET", "PTH", "DTZ", "T20", "LOG", "G", "PT", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest works
+"scripts/**" = ["T20"]  # command-line tools print
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "scripts"]
+
+[tool.pytest.ini_options]
+addopts = ["--cov", "--cov-report=term-missing", "--strict-markers"]
+testpaths = ["tests"]
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["z2m_light_fixer"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+exclude_also = ['if __name__ == "__main__":']
