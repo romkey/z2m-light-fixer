@@ -39,6 +39,7 @@ reads `.env` from the directory you run it in, or the nearest one above it.
 z2m-light-fixer --dry-run   # show what would change
 z2m-light-fixer             # create groups and add missing bulbs
 z2m-light-fixer --prune     # also remove members that don't belong
+z2m-light-fixer --verbose   # explain every step; works with the others
 ```
 
 Bulbs must have power to be added to a group. If some fail, turn them on and
